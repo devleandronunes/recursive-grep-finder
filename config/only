@@ -1,0 +1,6 @@
+# whitelist do rgf — se ativa (Ctrl-O), busca SO nestes globs.
+# Uma por linha. Vazia = sem restricao.
+# Exemplos:
+# *.cs
+# *.ts
+# src/

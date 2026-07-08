@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# rgf — RipGrep + Fd + Fzf | busca interativa estilo Agent Ransack
+#   Ctrl-S: case   -> smart / sensitive / insensitive
+#   Ctrl-T: escopo -> conteudo (rg) / nome de arquivo e pasta (fd)
+#   Ctrl-B: liga/desliga blacklist (~/.config/rgf/ignore)
+#   Ctrl-O: liga/desliga whitelist (~/.config/rgf/only)
+#   Ctrl-E: alterna editor -> terminal (nano/vim) / VS Code
+#   Na query: token "+glob" inclui (whitelist) e "-glob" exclui (blacklist),
+#            valido so naquela busca (soma ao arquivo de config).
+#   " // "  separa ALVO e FILTRO:
+#       CONT: "texto // arquivo"  busca texto so em arquivos ~arquivo
+#       NAME: "nome  // texto"    lista arquivos ~nome que contem texto
+#   Enter: abre no editor (conteudo: na linha; nome: abre o alvo)
+# Requer: ripgrep fd-find fzf bat  | opcional: code (VS Code)
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'HELP'
+rgf — Recursive Grep Finder (ripgrep + fd + fzf)
+
+USO:
+  rgf [query]
+
+ATALHOS (dentro da janela):
+  Ctrl-T  alterna escopo: conteudo (rg) <-> nome de arquivo/pasta (fd)
+  Ctrl-S  cicla case: smart -> sensitive -> insensitive
+  Ctrl-B  liga/desliga blacklist (~/.config/rgf/ignore)
+  Ctrl-O  liga/desliga whitelist (~/.config/rgf/only)
+  Ctrl-E  alterna editor: terminal (nano/vim) <-> VS Code
+  Enter   abre o resultado no editor
+  Esc     sai
+
+SINTAXE DA BUSCA:
+  cnpj                 conteudo contem "cnpj"
+  cnpj // Service      "cnpj" so em arquivos *Service*    (filtro cruzado)
+  Auth                 nome contem "Auth"                 (modo NAME, Ctrl-T)
+  Controller // cnpj   nome *Controller* que contem cnpj  (modo NAME)
+  cnpj -logs/ -*.sql   exclui globs na hora               (blacklist ad-hoc)
+  cnpj +*.cs           inclui so nesses globs             (whitelist ad-hoc)
+  cnpj +*.cs -Test*    nos .cs, menos os de teste
+  (misturando + e -, a exclusao vence)
+
+CONFIG (~/.config/rgf/, lidos a cada tecla):
+  ignore   blacklist (sintaxe gitignore)
+  only     whitelist (globs; ativa com Ctrl-O)
+
+VARIAVEIS:
+  RGF_TERM_EDITOR   editor de terminal (default: $EDITOR, senao nano)
+  RGF_CODE_CMD      comando do VS Code (default: code)
+
+Requer: ripgrep fd-find fzf bat
+HELP
+    exit 0
+    ;;
+esac
+
+export RGF_MODE_FILE="$(mktemp)";   echo "smart"   > "$RGF_MODE_FILE"
+export RGF_SCOPE_FILE="$(mktemp)";  echo "content" > "$RGF_SCOPE_FILE"
+export RGF_BLACK_FILE="$(mktemp)";  echo "on"      > "$RGF_BLACK_FILE"
+export RGF_WHITE_FILE="$(mktemp)";  echo "off"     > "$RGF_WHITE_FILE"
+export RGF_EDITOR_FILE="$(mktemp)"; echo "term"    > "$RGF_EDITOR_FILE"
+trap 'rm -f "$RGF_MODE_FILE" "$RGF_SCOPE_FILE" "$RGF_BLACK_FILE" "$RGF_WHITE_FILE" "$RGF_EDITOR_FILE"' EXIT
+
+fzf --ansi --disabled --query "${1:-}" \
+    --delimiter : \
+    --prompt "$(rgf_prompt.sh)" \
+    --header 'Ctrl-S:case  Ctrl-T:conteudo/nome  Ctrl-B:blacklist  Ctrl-O:whitelist  Ctrl-E:editor  | " // " alvo/filtro' \
+    --bind 'start:reload:rgf_search.sh {q}' \
+    --bind 'change:reload:sleep 0.1; rgf_search.sh {q}' \
+    --bind 'ctrl-s:transform:
+      case "$(cat $RGF_MODE_FILE)" in
+        smart)  echo sens   > "$RGF_MODE_FILE" ;;
+        sens)   echo insens > "$RGF_MODE_FILE" ;;
+        insens) echo smart  > "$RGF_MODE_FILE" ;;
+      esac
+      echo "change-prompt($(rgf_prompt.sh))+reload(rgf_search.sh {q})"' \
+    --bind 'ctrl-t:transform:
+      case "$(cat $RGF_SCOPE_FILE)" in
+        content) echo name    > "$RGF_SCOPE_FILE" ;;
+        name)    echo content > "$RGF_SCOPE_FILE" ;;
+      esac
+      echo "change-prompt($(rgf_prompt.sh))+reload(rgf_search.sh {q})"' \
+    --bind 'ctrl-b:transform:
+      if [ "$(cat $RGF_BLACK_FILE)" = on ]; then echo off > "$RGF_BLACK_FILE"; else echo on > "$RGF_BLACK_FILE"; fi
+      echo "change-prompt($(rgf_prompt.sh))+reload(rgf_search.sh {q})"' \
+    --bind 'ctrl-o:transform:
+      if [ "$(cat $RGF_WHITE_FILE)" = on ]; then echo off > "$RGF_WHITE_FILE"; else echo on > "$RGF_WHITE_FILE"; fi
+      echo "change-prompt($(rgf_prompt.sh))+reload(rgf_search.sh {q})"' \
+    --bind 'ctrl-e:transform:
+      if [ "$(cat $RGF_EDITOR_FILE)" = code ]; then echo term > "$RGF_EDITOR_FILE"; else echo code > "$RGF_EDITOR_FILE"; fi
+      echo "change-prompt($(rgf_prompt.sh))"' \
+    --preview 'rgf_preview.sh {1} {2}' \
+    --preview-window 'up,60%' \
+    --bind 'enter:become(rgf_open.sh {1} {2})'

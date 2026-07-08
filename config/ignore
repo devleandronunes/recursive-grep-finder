@@ -1,0 +1,6 @@
+# blacklist do rgf — sintaxe gitignore (pastas, nomes, extensoes).
+# Uma por linha. Ligada/desligada com Ctrl-B dentro do rgf.
+# Exemplos:
+# dist/
+# *.min.js
+# *.lock
